@@ -11,20 +11,25 @@ with open(path.join(here, 'requirements.txt'), encoding='utf-8') as f:
 install_requires = [x.strip() for x in all_reqs if x.strip() and (
     not x.startswith('#')) and (not x.startswith('-'))]
 
-with open(path.join(here, 'README.rst'), encoding='utf-8') as f:
+with open(path.join(here, 'README.md'), encoding='utf-8') as f:
     long_description = f.read()
 
 setup(
     name='PyInquirer',
     version='1.0.3',
     description=(
-          'A Python module for collection of common interactive command line user interfaces,'
-          ' based on Inquirer.js'
+          'Interactive command line prompts for Python: lists, checkboxes, '
+          'confirmations, passwords and more, based on Inquirer.js'
     ),
     long_description=long_description,
-    long_description_content_type='text/x-rst',
+    long_description_content_type='text/markdown',
     license='MIT',
     url='https://github.com/CITGuru/PyInquirer/',
+    project_urls={
+        'Source': 'https://github.com/CITGuru/PyInquirer',
+        'Issues': 'https://github.com/CITGuru/PyInquirer/issues',
+        'Changelog': 'https://github.com/CITGuru/PyInquirer/blob/master/CHANGELOG.md',
+    },
     python_requires=">=3.8",
     classifiers=[
         'Development Status :: 4 - Beta',
