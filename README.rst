@@ -59,20 +59,7 @@ Simply use pip to install the PyInquirer package
 
     pip install PyInquirer
 
-In case you encounter any prompt\_toolkit error, that means you've the
-wrong prompt\_toolkit version.
-
-You can correct that by doing
-
-.. code:: shell
-
-    pip install prompt_toolkit==1.0.14
-
-or download the wheel file from here:
-
-.. code:: shell
-
-    https://pypi.org/project/prompt_toolkit/1.0.14/#files
+PyInquirer 1.0.x requires prompt\_toolkit 1.0.18, which is installed automatically.
 
 Quickstart
 ~~~~~~~~~~
@@ -260,7 +247,7 @@ Takes:
 Launches an instance of the users preferred editor on a temporary file.
 Once the user exits their editor, the contents of the temporary file are
 read in as the result. The editor to use is determined by reading the
-:math:``VISUAL or ``\ EDITOR environment variables. If neither of those
+``VISUAL`` or ``EDITOR`` environment variables. If neither of those
 are present, notepad (on Windows) or vim (Linux or Mac) is used.
 
 Question Properties

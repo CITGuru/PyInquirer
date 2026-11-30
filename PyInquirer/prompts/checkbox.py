@@ -7,12 +7,13 @@ from prompt_toolkit.application import Application
 from prompt_toolkit.key_binding.manager import KeyBindingManager
 from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout.containers import Window
-from prompt_toolkit.filters import IsDone
+from prompt_toolkit.filters import Condition, IsDone
 from prompt_toolkit.layout.controls import TokenListControl
 from prompt_toolkit.layout.containers import ConditionalContainer, \
     ScrollOffsets, HSplit
 from prompt_toolkit.layout.dimension import LayoutDimension as D
 from prompt_toolkit.token import Token
+from prompt_toolkit.validation import ValidationError
 
 from .. import PromptParameterException
 from ..separator import Separator
@@ -27,6 +28,7 @@ class InquirerControl(TokenListControl):
         self.pointer_index = 0
         self.selected_options = []  # list of names
         self.answered = False
+        self.error_message = None
         self._init_choices(choices)
         super(InquirerControl, self).__init__(self._get_choice_tokens,
                                               **kwargs)
@@ -39,11 +41,13 @@ class InquirerControl(TokenListControl):
             if isinstance(c, Separator):
                 self.choices.append(c)
             else:
+                if not hasattr(c, 'get'):  # not a dict
+                    c = {'name': c}
                 name = c['name']
                 value = c.get('value', name)
                 disabled = c.get('disabled', None)
                 if 'checked' in c and c['checked'] and not disabled:
-                    self.selected_options.append(c['name'])
+                    self.selected_options.append(value)
                 self.choices.append((name, value, disabled))
                 if searching_first_choice and not disabled:  # find the first (available) choice
                     self.pointer_index = i
@@ -69,6 +73,7 @@ class InquirerControl(TokenListControl):
                 @if_mousedown
                 def select_item(cli, mouse_event):
                     # bind option with this index to mouse event
+                    self.error_message = None
                     if line_value in self.selected_options:
                         self.selected_options.remove(line_value)
                     else:
@@ -90,7 +95,7 @@ class InquirerControl(TokenListControl):
                     if pointed_at:
                         tokens.append((Token.SetCursorPosition, ''))
     
-                    tokens.append((T, line_name, select_item))
+                    tokens.append((T, '%s' % line_name, select_item))
                 tokens.append((T, '\n'))
 
         # prepare the select choices
@@ -112,7 +117,6 @@ class InquirerControl(TokenListControl):
 def question(message, **kwargs):
     # TODO add bottom-bar (Move up and down to reveal more choices)
     # TODO extract common parts for list, checkbox, rawlist, expand
-    # TODO validate
     if not 'choices' in kwargs:
         raise PromptParameterException('choices')
     # this does not implement default, use checked...
@@ -149,6 +153,9 @@ def question(message, **kwargs):
                            'to toggle, <i> to invert)'))
         return tokens
 
+    def get_error_tokens(cli):
+        return [(Token.Toolbar.Validation, ic.error_message or '')]
+
     # assemble layout
     layout = HSplit([
         Window(height=D.exact(1),
@@ -162,6 +169,14 @@ def question(message, **kwargs):
                 scroll_offsets=ScrollOffsets(top=1, bottom=1)
             ),
             filter=~IsDone()
+        ),
+        ConditionalContainer(
+            Window(
+                TokenListControl(get_error_tokens),
+                dont_extend_height=True,
+                wrap_lines=True
+            ),
+            filter=~IsDone() & Condition(lambda cli: bool(ic.error_message))
         )
     ])
 
@@ -176,6 +191,7 @@ def question(message, **kwargs):
 
     @manager.registry.add_binding(' ', eager=True)
     def toggle(event):
+        ic.error_message = None
         pointed_choice = ic.choices[ic.pointer_index][1]  # value
         if pointed_choice in ic.selected_options:
             ic.selected_options.remove(pointed_choice)
@@ -184,6 +200,7 @@ def question(message, **kwargs):
 
     @manager.registry.add_binding('i', eager=True)
     def invert(event):
+        ic.error_message = None
         inverted_selection = [c[1] for c in ic.choices if
                               not isinstance(c, Separator) and
                               c[1] not in ic.selected_options and
@@ -192,6 +209,7 @@ def question(message, **kwargs):
 
     @manager.registry.add_binding('a', eager=True)
     def all(event):
+        ic.error_message = None
         all_selected = True  # all choices have been selected
         for c in ic.choices:
             if not isinstance(c, Separator) and c[1] not in ic.selected_options and not c[2]:
@@ -221,9 +239,14 @@ def question(message, **kwargs):
 
     @manager.registry.add_binding(Keys.Enter, eager=True)
     def set_answer(event):
+        answer = ic.get_selected_values()
+        try:
+            validator(answer)
+        except ValidationError as e:
+            ic.error_message = e.message
+            return
         ic.answered = True
-        # TODO use validator
-        event.cli.set_return_value(ic.get_selected_values())
+        event.cli.set_return_value(answer)
 
     return Application(
         layout=layout,

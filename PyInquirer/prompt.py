@@ -18,6 +18,7 @@ def prompt(questions, answers=None, **kwargs):
     true_color = kwargs.pop('true_color', False)
     refresh_interval = kwargs.pop('refresh_interval', 0)
     eventloop = kwargs.pop('eventloop', None)
+    raise_kbi = kwargs.pop('raise_keyboard_interrupt', False)
     kbi_msg = kwargs.pop('keyboard_interrupt_msg', 'Cancelled by user')
 
     for question in questions:
@@ -42,7 +43,7 @@ def prompt(questions, answers=None, **kwargs):
             when = _kwargs.pop('when', None)
             filter = _kwargs.pop('filter', None)
 
-            if when:
+            if when is not None:
                 # at least a little sanity check!
                 if callable(question['when']):
                     try:
@@ -52,7 +53,9 @@ def prompt(questions, answers=None, **kwargs):
                         raise ValueError(
                             'Problem in \'when\' check of %s question: %s' %
                             (name, e))
-                else:
+                elif when is False:
+                    continue
+                elif when and when is not True:
                     raise ValueError('\'when\' needs to be function that ' \
                                      'accepts a dict argument')
             if filter:
@@ -64,6 +67,9 @@ def prompt(questions, answers=None, **kwargs):
             if callable(question.get('default')):
                 _kwargs['default'] = question['default'](answers)
             
+            if callable(message):
+                message = message(answers)
+
             application = getattr(prompts, type).question(message, **_kwargs)
 
             answer = run_application(
@@ -87,6 +93,8 @@ def prompt(questions, answers=None, **kwargs):
             print(e)
             raise ValueError('No question type \'%s\'' % type)
         except KeyboardInterrupt:
+            if raise_kbi:
+                raise
             print('')
             print(kbi_msg)
             print('')
