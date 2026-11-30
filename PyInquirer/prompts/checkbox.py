@@ -142,7 +142,7 @@ def question(message, **kwargs):
                                ' done (%d selections)' % len(selected)))
         else:
             tokens.append(('class:instruction',
-                           ' (<up>, <down> to move, <space> to select, <a> '
+                           ' (<up,k>, <down,j> to move, <space> to select, <a> '
                            'to toggle, <i> to invert)'))
         return tokens
 
@@ -171,10 +171,12 @@ def question(message, **kwargs):
             ic.selected_options = []
 
     @kb.add('down', eager=True)
+    @kb.add('j', eager=True)
     def move_cursor_down(event):
         ic.pointer_index = next_selectable(ic.choices, ic.pointer_index, 1)
 
     @kb.add('up', eager=True)
+    @kb.add('k', eager=True)
     def move_cursor_up(event):
         ic.pointer_index = next_selectable(ic.choices, ic.pointer_index, -1)
 
