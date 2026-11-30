@@ -30,14 +30,14 @@ if PY3:
 # custom control based on TokenListControl
 
 class InquirerControl(TokenListControl):
-    def __init__(self, choices, **kwargs):
+    def __init__(self, choices, default=None, **kwargs):
         self.pointer_index = 0
         self.answered = False
-        self._init_choices(choices)
+        self._init_choices(choices, default)
         super(InquirerControl, self).__init__(self._get_choice_tokens,
                                               **kwargs)
 
-    def _init_choices(self, choices):
+    def _init_choices(self, choices, default=None):
         # helper to convert from question format to internal format
         self.choices = []  # list (key, name, value)
         searching_first_choice = True
@@ -46,12 +46,28 @@ class InquirerControl(TokenListControl):
             if isinstance(c, Separator):
                 self.choices.append(c)
             else:
-                if isinstance(c, basestring):
+                if isinstance(c, dict):
+                    name = c['name']
+                    self.choices.append((key, name, c.get('value', name)))
+                else:
                     self.choices.append((key, c, c))
-                    key += 1
+                key += 1
                 if searching_first_choice:
                     self.pointer_index = i  # found the first choice
                     searching_first_choice = False
+        if default is not None:
+            self._select_default(default)
+
+    def _select_default(self, default):
+        # the default is the value or the index of a choice
+        for i, c in enumerate(self.choices):
+            if not isinstance(c, Separator) and c[2] == default:
+                self.pointer_index = i
+                return
+        if isinstance(default, int) and not isinstance(default, bool) and \
+                0 <= default < len(self.choices) and \
+                not isinstance(self.choices[default], Separator):
+            self.pointer_index = default
 
     @property
     def choice_count(self):
@@ -105,13 +121,14 @@ def question(message, **kwargs):
     #                     'use \'checked\':True\' in choice!')
     qmark = kwargs.pop('qmark', '?')
     choices = kwargs.pop('choices', None)
+    default = kwargs.pop('default', None)
     if len(choices) > 9:
         raise ValueError('rawlist supports only a maximum of 9 choices!')
 
     # TODO style defaults on detail level
     style = kwargs.pop('style', default_style)
 
-    ic = InquirerControl(choices)
+    ic = InquirerControl(choices, default)
 
     def get_prompt_tokens(cli):
         tokens = []

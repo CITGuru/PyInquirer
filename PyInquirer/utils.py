@@ -2,7 +2,6 @@
 from __future__ import print_function
 import json
 import sys
-from pprint import pprint
 
 from pygments import highlight, lexers, formatters
 
@@ -32,4 +31,4 @@ def print_json(data):
     #colorful_json = highlight(unicode(format_json(data), 'UTF-8'),
     #                          lexers.JsonLexer(),
     #                          formatters.TerminalFormatter())
-    pprint(colorize_json(format_json(data)))
+    print(colorize_json(format_json(data)))

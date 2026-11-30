@@ -3,6 +3,7 @@
 common prompt functionality
 """
 
+import inspect
 import sys
 
 from prompt_toolkit.validation import Validator, ValidationError
@@ -33,8 +34,10 @@ def setup_validator(kwargs):
     # note this works on a dictionary
     validate_prompt = kwargs.pop('validate', None)
     if validate_prompt:
-        if issubclass(validate_prompt, Validator):
+        if inspect.isclass(validate_prompt) and issubclass(validate_prompt, Validator):
             kwargs['validator'] = validate_prompt()
+        elif isinstance(validate_prompt, Validator):
+            kwargs['validator'] = validate_prompt
         elif callable(validate_prompt):
             class _InputValidator(Validator):
                 def validate(self, document):
@@ -44,23 +47,20 @@ def setup_validator(kwargs):
                         raise ValidationError(
                             message=verdict,
                             cursor_position=len(document.text))
-                    elif verdict is not True:
+                    elif not verdict == True:
                         raise ValidationError(
                             message='invalid input',
                             cursor_position=len(document.text))
             kwargs['validator'] = _InputValidator()
-        return kwargs['validator']
 
 
 def setup_simple_validator(kwargs):
     # this is an internal helper not meant for public consumption!
     # note this works on a dictionary
     # this validates the answer not a buffer
-    # TODO
-    # not sure yet how to deal with the validation result:
-    # https://github.com/jonathanslenders/python-prompt-toolkit/issues/430
     validate = kwargs.pop('validate', None)
-    if validate is None:
+    # Validator classes validate a buffer, they can't be used here
+    if validate is None or inspect.isclass(validate):
         def _always(answer):
             return True
         return _always
@@ -73,7 +73,7 @@ def setup_simple_validator(kwargs):
             raise ValidationError(
                 message=verdict
                 )
-        elif verdict is not True:
+        elif not verdict == True:
             raise ValidationError(
                 message='invalid input'
                 )

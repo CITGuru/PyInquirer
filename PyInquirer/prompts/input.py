@@ -4,6 +4,7 @@
 """
 from __future__ import print_function, unicode_literals
 import inspect
+import sys
 from prompt_toolkit.token import Token
 from prompt_toolkit.shortcuts import create_prompt_application
 from prompt_toolkit.validation import Validator, ValidationError
@@ -11,11 +12,21 @@ from prompt_toolkit.layout.lexers import SimpleLexer
 
 from .common import default_style
 
+PY3 = sys.version_info[0] >= 3
+
+if PY3:
+    basestring = str
+
+
 # use std prompt-toolkit control
 
 
 def question(message, **kwargs):
     default = kwargs.pop('default', '')
+    if default is None:
+        default = ''
+    elif not isinstance(default, basestring):
+        default = str(default)
     validate_prompt = kwargs.pop('validate', None)
     if validate_prompt:
         if inspect.isclass(validate_prompt) and issubclass(validate_prompt, Validator):

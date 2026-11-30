@@ -5,8 +5,6 @@
 from __future__ import print_function
 from __future__ import unicode_literals
 
-import sys
-
 from prompt_toolkit.application import Application
 from prompt_toolkit.key_binding.manager import KeyBindingManager
 from prompt_toolkit.keys import Keys
@@ -29,18 +27,12 @@ from .common import if_mousedown, default_style
 # https://github.com/jonathanslenders/python-prompt-toolkit/blob/master/docs/pages/full_screen_apps.rst
 
 
-PY3 = sys.version_info[0] >= 3
-
-if PY3:
-    basestring = str
-
-
 class InquirerControl(TokenListControl):
-    def __init__(self, choices, **kwargs):
+    def __init__(self, choices, default=None, **kwargs):
         self.selected_option_index = 0
         self.answered = False
         self.choices = choices
-        self._init_choices(choices)
+        self._init_choices(choices, default)
         super(InquirerControl, self).__init__(self._get_choice_tokens,
                                               **kwargs)
 
@@ -52,16 +44,29 @@ class InquirerControl(TokenListControl):
             if isinstance(c, Separator):
                 self.choices.append((c, None, None))
             else:
-                if isinstance(c, basestring):
+                if not hasattr(c, 'get'):  # not a dict
                     self.choices.append((c, c, None))
                 else:
                     name = c.get('name')
                     value = c.get('value', name)
                     disabled = c.get('disabled', None)
                     self.choices.append((name, value, disabled))
-                if searching_first_choice:
+                if searching_first_choice and not self.choices[i][2]:
                     self.selected_option_index = i  # found the first choice
                     searching_first_choice = False
+        if default is not None:
+            self._select_default(default)
+
+    def _select_default(self, default):
+        # the default is the value, the name or the index of a choice
+        selectable = [i for i, c in enumerate(self.choices)
+                      if not isinstance(c[0], Separator) and not c[2]]
+        matches = [i for i in selectable if self.choices[i][1] == default]
+        matches += [i for i in selectable if self.choices[i][0] == default]
+        if isinstance(default, int) and not isinstance(default, bool):
+            matches += [i for i in selectable if i == default]
+        if matches:
+            self.selected_option_index = matches[0]
 
     @property
     def choice_count(self):
@@ -79,13 +84,15 @@ class InquirerControl(TokenListControl):
                 # bind option with this index to mouse event
                 self.selected_option_index = index
                 self.answered = True
-                cli.set_return_value(None)
+                cli.set_return_value(self.get_selection()[1])
 
             tokens.append((T.Pointer if selected else T, ' \u276f ' if selected
             else '   '))
             if selected:
                 tokens.append((Token.SetCursorPosition, ''))
-            if choice[2]:  # disabled
+            if isinstance(choice[0], Separator):
+                tokens.append((T, str(choice[0])))
+            elif choice[2]:  # disabled
                 tokens.append((T.Selected if selected else T,
                                '- %s (%s)' % (choice[0], choice[2])))
             else:
@@ -113,12 +120,12 @@ def question(message, **kwargs):
         raise PromptParameterException('choices')
 
     choices = kwargs.pop('choices', None)
-    default = kwargs.pop('default', 0)  # TODO
+    default = kwargs.pop('default', None)
     qmark = kwargs.pop('qmark', '?')
     # TODO style defaults on detail level
     style = kwargs.pop('style', default_style)
 
-    ic = InquirerControl(choices)
+    ic = InquirerControl(choices, default)
 
     def get_prompt_tokens(cli):
         tokens = []
@@ -126,7 +133,7 @@ def question(message, **kwargs):
         tokens.append((Token.QuestionMark, qmark))
         tokens.append((Token.Question, ' %s ' % message))
         if ic.answered:
-            tokens.append((Token.Answer, ' ' + ic.get_selection()[0]))
+            tokens.append((Token.Answer, ' %s' % ic.get_selection()[0]))
         else:
             tokens.append((Token.Instruction, ' (Use arrow keys)'))
         return tokens
