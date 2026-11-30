@@ -4,18 +4,12 @@
 """
 from prompt_toolkit.application import Application
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.filters import IsDone
 from prompt_toolkit.layout.controls import FormattedTextControl
-from prompt_toolkit.layout.containers import ConditionalContainer, \
-    ScrollOffsets, HSplit, Window, WindowAlign
-from prompt_toolkit.layout.dimension import LayoutDimension as D
-
-from prompt_toolkit.layout import Layout
-
 
 from . import PromptParameterException
-from ..separator import Separator
-from .common import setup_simple_validator, default_style, if_mousedown
+from .common import (
+    add_abort_bindings, build_choices, build_layout, default_style,
+    if_mousedown, next_selectable, setup_simple_validator)
 
 
 # custom control based on FormattedTextControl
@@ -23,92 +17,83 @@ from .common import setup_simple_validator, default_style, if_mousedown
 
 class InquirerControl(FormattedTextControl):
     def __init__(self, choices, pointer_index, **kwargs):
-        self.pointer_index = pointer_index
         self.pointer_sign = kwargs.pop("pointer_sign", "\u276f")
         self.selected_sign = kwargs.pop("selected_sign", "\u25cf")
         self.unselected_sign = kwargs.pop("unselected_sign", "\u25cb")
-        self.selected_options = []  # list of names
         self.answered = False
-        self.answered_correctly = True
         self.error_message = None
-        self._init_choices(choices)
+        self.choices = build_choices(choices)
+        # first selectable choice at or after the requested position
+        self.pointer_index = next_selectable(self.choices, pointer_index - 1, 1)
+        # list of values
+        self.selected_options = [
+            c.value for c in self.choices if c.selectable and c.checked]
         super().__init__(self._get_choice_tokens, **kwargs)
-
-    def _init_choices(self, choices):
-        # helper to convert from question format to internal format
-        self.choices = []  # list (name, value)
-        searching_first_choice = True if self.pointer_index == 0 else False
-        for i, c in enumerate(choices):
-            if isinstance(c, Separator):
-                self.choices.append(c)
-            else:
-                name = c['name']
-                value = c.get('value', name)
-                disabled = c.get('disabled')
-                description = c.get('description', None)
-                if c.get('checked') and not disabled:
-                    self.selected_options.append(value)
-                self.choices.append((name, value, disabled, description))
-                if searching_first_choice and not disabled:  # find the first (available) choice
-                    self.pointer_index = i
-                    searching_first_choice = False
 
     @property
     def choice_count(self):
         return len(self.choices)
 
+    def toggle(self, index):
+        value = self.choices[index].value
+        self.error_message = None
+        if value in self.selected_options:
+            self.selected_options.remove(value)
+        else:
+            self.selected_options.append(value)
+
     def _get_choice_tokens(self):
         tokens = []
 
-        def append(index, line):
-            if isinstance(line, Separator):
-                tokens.append(('class:Separator', '  %s\n' % line))
-            else:
-                line_name = line[0]
-                line_value = line[1]
-                selected = (line_value in self.selected_options)  # use value to check if option has been selected
-                pointed_at = (index == self.pointer_index)
+        def append(index, choice):
+            if choice.separator:
+                tokens.append(('class:separator', '  %s\n' % choice.separator))
+                return
 
-                @if_mousedown
-                def select_item(mouse_event):
-                    # bind option with this index to mouse event
-                    if line_value in self.selected_options:
-                        self.selected_options.remove(line_value)
-                    else:
-                        self.selected_options.append(line_value)
+            selected = (choice.value in self.selected_options)  # use value to check if option has been selected
+            pointed_at = (index == self.pointer_index)
+
+            @if_mousedown
+            def select_item(mouse_event):
+                # bind option with this index to mouse event
+                self.toggle(index)
+
+            if pointed_at:
+                tokens.append(('class:pointer', ' {}'.format(self.pointer_sign), select_item))  # ' >'
+            else:
+                tokens.append(('', '  '))
+            # 'o ' - FISHEYE
+            if choice.disabled:
+                tokens.append(('', '- %s (%s)' % (choice.name, choice.disabled)))
+            else:
+                if selected:
+                    tokens.append(('class:selected', '{} '.format(self.selected_sign), select_item))
+                else:
+                    tokens.append(('', '{} '.format(self.unselected_sign), select_item))
 
                 if pointed_at:
-                    tokens.append(('class:pointer', ' {}'.format(self.pointer_sign), select_item))  # ' >'
-                else:
-                    tokens.append(('', '  ', select_item))
-                # 'o ' - FISHEYE
-                if choice[2]:  # disabled
-                    tokens.append(('', '- %s (%s)' % (choice[0], choice[2])))
-                else:
-                    if selected:
-                        tokens.append(('class:selected', '{} '.format(self.selected_sign), select_item))
-                    else:
-                        tokens.append(('', '{} '.format(self.unselected_sign), select_item))
+                    tokens.append(('[SetCursorPosition]', ''))
 
-                    if pointed_at:
-                        tokens.append(('[SetCursorPosition]', ''))
-
-                    if choice[3]:  # description
-                        tokens.append(('', "%s - %s" % (line_name, choice[3])))
-                    else:
-                        tokens.append(('', line_name, select_item))
-                tokens.append(('', '\n'))
+                label = str(choice.name)
+                if choice.description:
+                    label = '%s - %s' % (label, choice.description)
+                tokens.append(('', label, select_item))
+            tokens.append(('', '\n'))
 
         # prepare the select choices
         for i, choice in enumerate(self.choices):
             append(i, choice)
-        tokens.pop()  # Remove last newline.
+        if not self.choices[-1].separator:
+            tokens.pop()  # Remove last newline.
         return tokens
+
+    def get_selected_choices(self):
+        return [c for c in self.choices
+                if c.selectable and c.value in self.selected_options]
 
     def get_selected_values(self):
         # get values not labels
-        return [c[1] for c in self.choices if not isinstance(c, Separator) and
-                c[1] in self.selected_options]
+        return [c.value for c in self.get_selected_choices()]
 
     @property
     def line_count(self):
@@ -117,8 +102,6 @@ class InquirerControl(FormattedTextControl):
 
 def question(message, **kwargs):
     # TODO add bottom-bar (Move up and down to reveal more choices)
-    # TODO extract common parts for list, checkbox, rawlist, expand
-    # TODO validate
     if not 'choices' in kwargs:
         raise PromptParameterException('choices')
     # this does not implement default, use checked...
@@ -127,11 +110,13 @@ def question(message, **kwargs):
                          'use \'checked\':True\' in choice!')
 
     choices = kwargs.pop('choices', None)
-    validator = setup_simple_validator(kwargs)
+    get_error = setup_simple_validator(kwargs)
 
     # TODO style defaults on detail level
     style = kwargs.pop('style', default_style)
 
+    page_size = kwargs.pop('pageSize', None)
+    mouse_support = kwargs.pop('mouse_support', True)
     pointer_index = kwargs.pop('pointer_index', 0)
     additional_parameters = dict()
     additional_parameters.update({"pointer_sign": kwargs.pop('pointer_sign', '\u276f')})
@@ -147,102 +132,64 @@ def question(message, **kwargs):
         tokens.append(('class:questionmark', qmark))
         tokens.append(('class:question', ' %s ' % message))
         if ic.answered:
-            nbr_selected = len(ic.selected_options)
-            if nbr_selected == 0:
+            selected = ic.get_selected_choices()
+            if len(selected) == 0:
                 tokens.append(('class:answer', ' done'))
-            elif nbr_selected == 1:
-                tokens.append(('class:Answer', ' [%s]' % ic.selected_options[0]))
+            elif len(selected) == 1:
+                tokens.append(('class:answer', ' [%s]' % selected[0].short))
             else:
                 tokens.append(('class:answer',
-                               ' done (%d selections)' % nbr_selected))
+                               ' done (%d selections)' % len(selected)))
         else:
             tokens.append(('class:instruction',
                            ' (<up>, <down> to move, <space> to select, <a> '
                            'to toggle, <i> to invert)'))
-            if not ic.answered_correctly:
-                tokens.append((Token.Error, ' Error: %s' % ic.error_message))
         return tokens
-
-    # assemble layout
-    layout = HSplit([
-        Window(height=D.exact(1),
-               content=FormattedTextControl(get_prompt_tokens),
-               align=WindowAlign.CENTER,
-        ),
-        ConditionalContainer(
-            Window(
-                ic,
-                width=D.exact(43),
-                height=D(min=3),
-                scroll_offsets=ScrollOffsets(top=1, bottom=1)
-            ),
-            filter=~IsDone()
-        )
-    ])
 
     # key bindings
     kb = KeyBindings()
-
-    @kb.add('c-q', eager=True)
-    @kb.add('c-c', eager=True)
-    def _(event):
-        raise KeyboardInterrupt()
-        # event.app.exit(result=None)
+    add_abort_bindings(kb)
 
     @kb.add(' ', eager=True)
     def toggle(event):
-        pointed_choice = ic.choices[ic.pointer_index][1]  # value
-        if pointed_choice in ic.selected_options:
-            ic.selected_options.remove(pointed_choice)
-        else:
-            ic.selected_options.append(pointed_choice)
+        ic.toggle(ic.pointer_index)
 
     @kb.add('i', eager=True)
     def invert(event):
-        inverted_selection = [c[1] for c in ic.choices if
-                              not isinstance(c, Separator) and
-                              c[1] not in ic.selected_options and
-                              not c[2]]
-        ic.selected_options = inverted_selection
+        ic.error_message = None
+        ic.selected_options = [c.value for c in ic.choices if c.selectable and
+                               c.value not in ic.selected_options]
 
     @kb.add('a', eager=True)
-    def all(event):
-        all_selected = True  # all choices have been selected
-        for c in ic.choices:
-            if not isinstance(c, Separator) and c[1] not in ic.selected_options and not c[2]:
-                # add missing ones
-                ic.selected_options.append(c[1])
-                all_selected = False
-        if all_selected:
+    def toggle_all(event):
+        ic.error_message = None
+        missing = [c.value for c in ic.choices if c.selectable and
+                   c.value not in ic.selected_options]
+        if missing:
+            ic.selected_options.extend(missing)
+        else:  # all choices have been selected
             ic.selected_options = []
 
     @kb.add('down', eager=True)
     def move_cursor_down(event):
-        def _next():
-            ic.pointer_index = ((ic.pointer_index + 1) % ic.line_count)
-        _next()
-        while isinstance(ic.choices[ic.pointer_index], Separator) or \
-                ic.choices[ic.pointer_index][2]:
-            _next()
+        ic.pointer_index = next_selectable(ic.choices, ic.pointer_index, 1)
 
     @kb.add('up', eager=True)
     def move_cursor_up(event):
-        def _prev():
-            ic.pointer_index = ((ic.pointer_index - 1) % ic.line_count)
-        _prev()
-        while isinstance(ic.choices[ic.pointer_index], Separator) or \
-                ic.choices[ic.pointer_index][2]:
-            _prev()
+        ic.pointer_index = next_selectable(ic.choices, ic.pointer_index, -1)
 
     @kb.add('enter', eager=True)
     def set_answer(event):
-        ic.answered = True
-        # TODO use validator
-        event.app.exit(result=ic.get_selected_values())
+        answer = ic.get_selected_values()
+        ic.error_message = get_error(answer)
+        if ic.error_message is None:
+            ic.answered = True
+            event.app.exit(result=answer)
 
     return Application(
-        layout=Layout(layout),
+        layout=build_layout(
+            get_prompt_tokens, ic, page_size, lambda: ic.error_message),
         key_bindings=kb,
-        mouse_support=True,
+        mouse_support=mouse_support,
         style=style
     )

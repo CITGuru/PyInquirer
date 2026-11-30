@@ -4,45 +4,29 @@
 """
 from prompt_toolkit.application import Application
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.layout.containers import Window
-from prompt_toolkit.filters import IsDone
 from prompt_toolkit.layout.controls import FormattedTextControl
-from prompt_toolkit.layout.containers import ConditionalContainer, HSplit
-from prompt_toolkit.layout.dimension import LayoutDimension as D
-
-from prompt_toolkit.layout import Layout
-
 
 from . import PromptParameterException
-from ..separator import Separator
-from .common import default_style
-from .common import if_mousedown
+from .common import (
+    add_abort_bindings, build_choices, build_layout, default_index,
+    default_style, if_mousedown)
 
 
 # custom control based on FormattedTextControl
 
 class InquirerControl(FormattedTextControl):
-    def __init__(self, choices, **kwargs):
-        self.pointer_index = 0
+    def __init__(self, choices, default=None, **kwargs):
         self.answered = False
-        self._init_choices(choices)
-        super().__init__(self._get_choice_tokens, **kwargs)
-
-    def _init_choices(self, choices):
-        # helper to convert from question format to internal format
-        self.choices = []  # list (key, name, value)
-        searching_first_choice = True
+        self.choices = build_choices(choices)
         key = 1  # used for numeric keys
-        for i, c in enumerate(choices):
-            if isinstance(c, Separator):
-                self.choices.append(c)
-            else:
-                if isinstance(c, str):
-                    self.choices.append((key, c, c))
-                    key += 1
-                if searching_first_choice:
-                    self.pointer_index = i  # found the first choice
-                    searching_first_choice = False
+        for choice in self.choices:
+            if choice.selectable:
+                choice.key = key
+                key += 1
+        if key > 10:
+            raise ValueError('rawlist supports only a maximum of 9 choices!')
+        self.pointer_index = default_index(self.choices, default)
+        super().__init__(self._get_choice_tokens, **kwargs)
 
     @property
     def choice_count(self):
@@ -51,12 +35,13 @@ class InquirerControl(FormattedTextControl):
     def _get_choice_tokens(self):
         tokens = []
 
-        def _append(index, line):
-            if isinstance(line, Separator):
-                tokens.append(('class:separator', '   %s\n' % line))
+        def _append(index, choice):
+            if choice.separator:
+                tokens.append(('class:separator', '   %s\n' % choice.separator))
+            elif choice.disabled:
+                tokens.append(('', '  -  %s (%s)\n' % (choice.name,
+                                                       choice.disabled)))
             else:
-                key = line[0]
-                line = line[1]
                 pointed_at = (index == self.pointer_index)
 
                 @if_mousedown
@@ -64,44 +49,37 @@ class InquirerControl(FormattedTextControl):
                     # bind option with this index to mouse event
                     self.pointer_index = index
 
-                if pointed_at:
-                    tokens.append(('class:selected', '  %d) %s' % (key, line),
-                                   select_item))
-                else:
-                    tokens.append(('', '  %d) %s' % (key, line),
-                                   select_item))
-
+                tokens.append(('class:selected' if pointed_at else '',
+                               '  %d) %s' % (choice.key, choice.name),
+                               select_item))
                 tokens.append(('', '\n'))
 
         # prepare the select choices
         for i, choice in enumerate(self.choices):
             _append(i, choice)
-        tokens.append(('', '  Answer: %d' % self.choices[self.pointer_index][0]))
+        tokens.append(('', '  Answer: %d' % self.get_selection().key))
         return tokens
+
+    def get_selection(self):
+        return self.choices[self.pointer_index]
 
     def get_selected_value(self):
         # get value not label
-        return self.choices[self.pointer_index][2]
+        return self.get_selection().value
 
 
 def question(message, **kwargs):
-    # TODO extract common parts for list, checkbox, rawlist, expand
     if not 'choices' in kwargs:
         raise PromptParameterException('choices')
-    # this does not implement default, use checked...
-    # TODO
-    #if 'default' in kwargs:
-    #    raise ValueError('rawlist does not implement \'default\' '
-    #                     'use \'checked\':True\' in choice!')
     qmark = kwargs.pop('qmark', '?')
     choices = kwargs.pop('choices', None)
-    if len(choices) > 9:
-        raise ValueError('rawlist supports only a maximum of 9 choices!')
+    default = kwargs.pop('default', None)
+    mouse_support = kwargs.pop('mouse_support', True)
 
     # TODO style defaults on detail level
     style = kwargs.pop('style', default_style)
 
-    ic = InquirerControl(choices)
+    ic = InquirerControl(choices, default)
 
     def get_prompt_tokens():
         tokens = []
@@ -109,38 +87,23 @@ def question(message, **kwargs):
         tokens.append(('class:questionmark', qmark))
         tokens.append(('class:question', ' %s ' % message))
         if ic.answered:
-            tokens.append(('class:answer', ' %s' % ic.get_selected_value()))
+            tokens.append(('class:answer', ' %s' % ic.get_selection().short))
         return tokens
-
-    # assemble layout
-    layout = HSplit([
-        Window(height=D.exact(1),
-               content=FormattedTextControl(get_prompt_tokens)
-        ),
-        ConditionalContainer(
-            Window(ic),
-            filter=~IsDone()
-        )
-    ])
 
     # key bindings
     kb = KeyBindings()
-
-    @kb.add('c-q', eager=True)
-    @kb.add('c-c', eager=True)
-    def _(event):
-        raise KeyboardInterrupt()
+    add_abort_bindings(kb)
 
     # add key bindings for choices
     for i, c in enumerate(ic.choices):
-        if not isinstance(c, Separator):
+        if c.selectable:
             def _reg_binding(i, keys):
                 # trick out late evaluation with a "function factory":
                 # http://stackoverflow.com/questions/3431676/creating-functions-in-a-loop
                 @kb.add(keys, eager=True)
                 def select_choice(event):
                     ic.pointer_index = i
-            _reg_binding(i, '%d' % c[0])
+            _reg_binding(i, '%d' % c.key)
 
     @kb.add('enter', eager=True)
     def set_answer(event):
@@ -148,8 +111,8 @@ def question(message, **kwargs):
         event.app.exit(result=ic.get_selected_value())
 
     return Application(
-        layout=Layout(layout),
+        layout=build_layout(get_prompt_tokens, ic),
         key_bindings=kb,
-        mouse_support=True,
+        mouse_support=mouse_support,
         style=style
     )
