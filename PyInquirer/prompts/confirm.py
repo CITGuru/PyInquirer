@@ -56,6 +56,10 @@ def question(message, **kwargs):
     def _(event):
         raise KeyboardInterrupt()
 
+    @manager.registry.add_binding(Keys.Any)
+    def ignore_other_keys(event):
+        pass
+
     @manager.registry.add_binding('n')
     @manager.registry.add_binding('N')
     def key_n(event):

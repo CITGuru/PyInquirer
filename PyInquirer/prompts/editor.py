@@ -7,10 +7,9 @@ import os
 import sys
 from prompt_toolkit.token import Token
 from prompt_toolkit.shortcuts import create_prompt_application
-from prompt_toolkit.validation import Validator, ValidationError
 from prompt_toolkit.layout.lexers import SimpleLexer
 
-from .common import default_style
+from .common import default_style, setup_validator
 
 
 # use std prompt-toolkit control
@@ -134,21 +133,7 @@ def edit(text=None, editor=None, env=None, require_save=True,
 def question(message, **kwargs):
     default = kwargs.pop('default', '')
     eargs = kwargs.pop('eargs', {})
-    validate_prompt = kwargs.pop('validate', None)
-    if validate_prompt:
-        if issubclass(validate_prompt, Validator):
-            kwargs['validator'] = validate_prompt()
-        elif callable(validate_prompt):
-            class _InputValidator(Validator):
-                def validate(self, document):
-                    verdict = validate_prompt(document.text)
-                    if not verdict == True:
-                        if verdict == False:
-                            verdict = 'invalid input'
-                        raise ValidationError(
-                            message=verdict,
-                            cursor_position=len(document.text))
-            kwargs['validator'] = _InputValidator()
+    setup_validator(kwargs)
 
     for k, v in eargs.items():
         if v == "" or v == " ":

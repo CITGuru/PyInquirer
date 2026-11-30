@@ -13,7 +13,7 @@ import select
 
 import pytest
 from ptyprocess import PtyProcess
-import regex
+import re
 
 from prompt_toolkit.eventloop.posix import PosixEventLoop
 from prompt_toolkit.input import PipeInput
@@ -85,9 +85,9 @@ def feed_app_with_input(type, message, text, **kwargs):
 def remove_ansi_escape_sequences(text):
     # http://stackoverflow.com/questions/14693701/how-can-i-remove-the-ansi-escape-sequences-from-a-string-in-python
     # remove all ansi escape sequences
-    #return regex.sub(r'(\x9b|\x1b\[)[0-?]*[ -\/]*[@-~]|[ ]*\r', '', text)
-    text = regex.sub(r'(\x9b|\x1b\[)[0-?]*[ -\/]*[@-~]', '', text)
-    text = regex.sub(r'[ \r]*\n', '\n', text)  # also clean up the line endings
+    #return re.sub(r'(\x9b|\x1b\[)[0-?]*[ -\/]*[@-~]|[ ]*\r', '', text)
+    text = re.sub(r'(\x9b|\x1b\[)[0-?]*[ -\/]*[@-~]', '', text)
+    text = re.sub(r'[ \r]*\n', '\n', text)  # also clean up the line endings
     return text
 
 # helper for running sut as subprocess within pty
@@ -224,7 +224,7 @@ class SimplePty(PtyProcess):
         # inspired by pexpect/pty_spawn and  pexpect/expect.py expect_loop
         end_time = time.time() + self.timeout
         buf = ''
-        prog = regex.compile(pattern)
+        prog = re.compile(pattern)
         while (end_time - time.time()) > 0.0:
             # switch to nonblocking read
             reads, _, _ = select.select([self.fd], [], [], end_time - time.time())
