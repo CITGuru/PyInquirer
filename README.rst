@@ -1,5 +1,5 @@
-PythonInquirer
-==============
+PyInquirer
+==========
 
 PyInquirer is a collection of common interactive command line prompts for
 Python, based on `Inquirer.js <https://github.com/SBoudrias/Inquirer.js>`__:
@@ -15,13 +15,13 @@ Table of Contents
    3. `Quickstart <#quickstart>`__
    4. `Question Types <#types>`__
    5. `Question Properties <#properties>`__
-   6. `User Interfaces and Styles <#styles>`__
+   6. `Prompt Options <#prompt-options>`__
+   7. `User Interfaces and Styles <#styles>`__
 
 2. `Windows Platform <#windows>`__
 3. `Support <#support>`__
 4. `Contribution <#contribution>`__
-5. `Acknowledgments <#acknowledgements>`__
-6. `License <#license>`__
+5. `License <#license>`__
 
 Goal and Philosophy
 -------------------
@@ -34,12 +34,16 @@ that its feature-set is the most complete for building immersive CLI
 applications. We also hope that **PyInquirer** proves itself useful
 to Python users.
 
-**PyInquirer** should ease the process of - providing *error
-feedback* - *asking questions* - *parsing* input - *validating* answers
-- managing *hierarchical prompts*
+**PyInquirer** should ease the process of
+
+-  providing *error feedback*
+-  *asking questions*
+-  *parsing* input
+-  *validating* answers
+-  managing *hierarchical prompts*
 
 **Note:** **PyInquirer** provides the user interface and the inquiry
-session flow. >
+session flow.
 
 Documentation
 -------------
@@ -47,7 +51,7 @@ Documentation
 Installation
 ~~~~~~~~~~~~
 
-Like most Python packages PyInquirer is available on `PyPi <TODO>`__.
+Like most Python packages PyInquirer is available on `PyPI <https://pypi.org/project/PyInquirer/>`__.
 Simply use pip to install the PyInquirer package
 
 .. code:: shell
@@ -62,7 +66,7 @@ Quickstart
 Like Inquirer.js, using inquirer is structured into two simple steps:
 
 -  you define a **list of questions** and hand them to **prompt**
--  promt returns a **list of answers**
+-  prompt returns a **dictionary of answers**
 
 .. code:: python
 
@@ -114,17 +118,17 @@ List - ``{type: 'list'}``
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Take ``type``, ``name``, ``message``, ``choices``\ [, ``default``,
-``filter``] properties. (Note that default must be the choice ``index``
-in the array or a choice ``value``)
+``filter``] properties. (Note that default must be the ``value``,
+``name`` or ``index`` of a choice)
 
-|List prompt| s ---
+--------------
 
 Raw List - ``{type: 'rawlist'}``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Take ``type``, ``name``, ``message``, ``choices``\ [, ``default``,
-``filter``] properties. (Note that default must the choice ``index`` in
-the array)
+``filter``] properties. (Note that default must be the ``value`` or
+``index`` of a choice)
 
 .. figure:: https://raw.githubusercontent.com/citguru/PyInquirer/master/docs/images/raw-list.png
    :alt: Raw list prompt
@@ -137,9 +141,8 @@ Expand - ``{type: 'expand'}``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Take ``type``, ``name``, ``message``, ``choices``\ [, ``default``]
-properties. (Note that default must be the choice ``index`` in the
-array. If ``default`` key not provided, then ``help`` will be used as
-default choice)
+properties. (Note that default must be the ``key`` of a choice. If
+``default`` is not provided, the first choice is selected)
 
 Note that the ``choices`` object will take an extra parameter called
 ``key`` for the ``expand`` prompt. This parameter must be a single
@@ -156,16 +159,13 @@ Checkbox - ``{type: 'checkbox'}``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Take ``type``, ``name``, ``message``, ``choices``\ [, ``filter``,
-``validate``, ``default``] properties. ``default`` is expected to be an
-Array of the checked choices value.
+``validate``] properties.
 
 Choices marked as ``{checked: true}`` will be checked by default.
 
 Choices whose property ``disabled`` is truthy will be unselectable. If
 ``disabled`` is a string, then the string will be outputted next to the
-disabled choice, otherwise it'll default to ``"Disabled"``. The
-``disabled`` property can also be a synchronous function receiving the
-current answers as argument and returning a boolean or a string.
+disabled choice.
 
 .. figure:: https://raw.githubusercontent.com/citguru/PyInquirer/master/docs/images/checkbox-prompt.png
    :alt: Checkbox prompt
@@ -219,7 +219,7 @@ Editor - ``{type: 'editor'}``
 Take ``type``, ``name``, ``message``\ [, ``default``, ``filter``,
 ``validate``, ``eargs``] properties
 
-### Editor Arguments - ``eargs``
+**Editor Arguments -** ``eargs``
 
 Opens an empty or edits the default text in the defined editor.  If an editor is given
 (should be the full path to the executable but the regular operating
@@ -250,11 +250,10 @@ Question Properties
 
 A question is a dictionary containing question related values:
 
--  ``type``: (String) Type of the prompt. Defaults: input - Possible values:
+-  ``type``: (String) Type of the prompt. Possible values:
    input, confirm, list, rawlist, expand, checkbox, password, editor
 -  ``name``: (String) The name to use when storing the answer in the answers
-   hash. If the name contains periods, it will define a path in the
-   answers hash.
+   hash.
 -  ``message``: (String\|Function) The question to print. If defined as a
    function, the first parameter will be the current inquirer session
    answers.
@@ -265,9 +264,8 @@ A question is a dictionary containing question related values:
 -  ``choices``: (Array\|Function) Choices array or a function returning a
    choices array. If defined as a function, the first parameter will be
    the current inquirer session answers. Array values can be simple
-   strings, or objects containing a name (to display in list), a value
-   (to save in the answers hash) and a short (to display after
-   selection) properties. The choices array can also contain a
+   strings, or objects containing a name (to display in list) and a value
+   (to save in the answers hash) property. The choices array can also contain a
    Separator.
 -  ``validate``: (Function) Receive the user input and should return true if
    the value is valid, and an error message (String) otherwise. If false
@@ -278,13 +276,36 @@ A question is a dictionary containing question related values:
 -  ``when``: (Function, Boolean) Receive the current user answers hash and
    should return true or false depending on whether or not this question
    should be asked. The value can also be a simple boolean.
--  ``pageSize``: (Number) Change the number of lines that will be rendered
-   when using list, rawList, expand or checkbox.
+
+Prompt Options
+~~~~~~~~~~~~~~
+
+``prompt(questions, answers=None, **options)`` takes the answers of a previous
+prompt and the following options:
+
+-  ``style``: the style to use.
+-  ``raise_keyboard_interrupt``: with ``True`` pressing Ctrl-C raises
+   ``KeyboardInterrupt``. By default a message is printed and ``prompt``
+   returns an empty dictionary.
+-  ``keyboard_interrupt_msg``: the message for Ctrl-C. Defaults to
+   ``Cancelled by user``.
 
 User Interfaces and Styles
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-TODO
+The colors are set by a style:
+
+.. code:: python
+
+    from PyInquirer import prompt, style_from_dict, Token
+
+    style = style_from_dict({
+        Token.QuestionMark: '#E91E63 bold',
+        Token.Selected: '#673AB7 bold',
+        Token.Answer: '#2196f3 bold',
+    })
+
+    answers = prompt(questions, style=style)
 
 Windows Platform
 ----------------
@@ -307,10 +328,10 @@ Support
 Most of the questions are probably related to using a question type or
 feature. Please lookup and study the appropriate examples.
 
-Issue on Github TODO link
+You can also open an `issue on GitHub <https://github.com/CITGuru/PyInquirer/issues>`__.
 
 For many issues like for example common Python programming issues
-stackoverflow might be a good place to search for an answer. TODO link
+stackoverflow might be a good place to search for an answer.
 
 Contribution
 ------------
@@ -337,14 +358,11 @@ That's it, now you can fork a project and submit PR with your change!
 License
 -------
 
-Since I am not the owner, it all goes to Finklab
-
 Copyright (c) 2016-2017 Mark Fink (twitter: @markfink)
 
 Copyright (c) 2018 Oyetoke Toby (twitter: @oyetokeT)
 
 Licensed under the MIT license.
 
-.. |List prompt| image:: https://raw.githubusercontent.com/citguru/PyInquirer/master/docs/images/input-prompt.png
 .. |Expand prompt closed| image:: https://raw.githubusercontent.com/citguru/PyInquirer/master/docs/images/expand-prompt-1.png
 .. |Expand prompt expanded| image:: https://raw.githubusercontent.com/citguru/PyInquirer/master/docs/images/expand-prompt-2.png
