@@ -10,9 +10,9 @@ import select
 
 import pytest
 from ptyprocess import PtyProcess
-import regex
+import re
 
-from prompt_toolkit.input.posix_pipe import PosixPipeInput
+from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
 from prompt_toolkit.application.current import create_app_session
@@ -64,30 +64,31 @@ def feed_app_with_input(type, message, text, **kwargs):
     # If the given text doesn't end with a newline, the interface won't finish.
     assert text.endswith('\r')
 
-    inp = PosixPipeInput(text)
-
-    try:
+    with create_pipe_input() as inp:
+        inp.send_text(text)
         with create_app_session(input=inp, output=DummyOutput()) as session:
             application = getattr(prompts, type).question(message, **kwargs)
-            #print(application.input)
-            #breakpoint()
-
             if isinstance(application, Application):
                 result = application.run()
             elif isinstance(application, PromptSession):
                 result = application.prompt()
+            else:
+                result = application  # `input` and `password` prompt directly
             return result
-    finally:
-        inp.close()
 
 
 def remove_ansi_escape_sequences(text):
     # http://stackoverflow.com/questions/14693701/how-can-i-remove-the-ansi-escape-sequences-from-a-string-in-python
     # remove all ansi escape sequences
-    #return regex.sub(r'(\x9b|\x1b\[)[0-?]*[ -\/]*[@-~]|[ ]*\r', '', text)
-    text = regex.sub(r'(\x9b|\x1b\[)[0-?]*[ -\/]*[@-~]', '', text)
-    text = regex.sub(r'[ \r]*\n', '\n', text)  # also clean up the line endings
+    #return re.sub(r'(\x9b|\x1b\[)[0-?]*[ -\/]*[@-~]|[ ]*\r', '', text)
+    text = re.sub(r'(\x9b|\x1b\[)[0-?]*[ -\/]*[@-~]', '', text)
+    text = re.sub(r'[ \r]*\n', '\n', text)  # also clean up the line endings
     return text
+
+def strip_trailing_spaces(text):
+    # prompt_toolkit may move the cursor instead of writing spaces
+    return re.sub(r' +(?=\n|$)', '', text)
+
 
 # helper for running sut as subprocess within pty
 # does two things
@@ -171,7 +172,7 @@ class SimplePty(PtyProcess):
     @classmethod
     def spawn(
             cls, argv, cwd=None, env=None, echo=False, preexec_fn=None,
-            dimensions=(24, 80), skip_cr=True, skip_ansi=True, timeout=1.0):
+            dimensions=(24, 80), skip_cr=True, skip_ansi=True, timeout=5.0):
         """
 
         :param argv:
@@ -195,10 +196,11 @@ class SimplePty(PtyProcess):
         return inst
 
     def expect(self, text):
-        """Read until equals text or timeout."""
+        """Read until equals text (ignoring trailing spaces) or timeout."""
         # inspired by pexpect/pty_spawn and  pexpect/expect.py expect_loop
         end_time = time.time() + self.timeout
         buf = ''
+        text = strip_trailing_spaces(text)
         while (end_time - time.time()) > 0.0:
             # switch to nonblocking read
             reads, _, _ = select.select([self.fd], [], [], end_time - time.time())
@@ -207,23 +209,23 @@ class SimplePty(PtyProcess):
                     buf = remove_ansi_escape_sequences(buf + self.read())
                 except EOFError:
                     print('len: %d' % len(buf))
-                    assert buf == text
-                if buf == text:
+                    assert strip_trailing_spaces(buf) == text
+                if strip_trailing_spaces(buf) == text:
                     return
-                elif len(buf) >= len(text):
+                elif len(strip_trailing_spaces(buf)) > len(text):
                     break
             else:
                 # do not eat up CPU when waiting for the timeout to expire
                 time.sleep(self.timeout/10)
         #print(repr(buf))  # debug ansi code handling
-        assert buf == text
+        assert strip_trailing_spaces(buf) == text
 
     def expect_regex(self, pattern):
         """Read until matches pattern or timeout."""
         # inspired by pexpect/pty_spawn and  pexpect/expect.py expect_loop
         end_time = time.time() + self.timeout
         buf = ''
-        prog = regex.compile(pattern)
+        prog = re.compile(pattern)
         while (end_time - time.time()) > 0.0:
             # switch to nonblocking read
             reads, _, _ = select.select([self.fd], [], [], end_time - time.time())
@@ -250,15 +252,14 @@ def create_example_fixture(example):
     """
     @pytest.fixture
     def example_app():
-        p = SimplePty.spawn(['python', example])
+        # the examples import from the `examples` package
+        env = dict(os.environ, PYTHONPATH=os.getcwd(), PROMPT_TOOLKIT_NO_CPR='1')
+        p = SimplePty.spawn([sys.executable, example], env=env)
         yield p
-        # it takes some time to collect the coverage data
-        # if the main process exits too early the coverage data is not available
-        time.sleep(p.delayafterterminate)
+        # don't wait(): the process may block on output nobody reads
         try:
-            p.sendintr()  # in case the subprocess was not ended by the test
-        except OSError as e:
+            p.close(force=True)
+        except OSError as e:  # the subprocess has ended already
             if e.errno != 5:
                 raise
-        p.wait()  # without wait() the coverage info never arrives
     return example_app

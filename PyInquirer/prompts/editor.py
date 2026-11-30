@@ -2,14 +2,12 @@
 """
 `editor` type question
 """
-import inspect
 import os
 import sys
 from prompt_toolkit.shortcuts import PromptSession
-from prompt_toolkit.validation import Validator, ValidationError
 from prompt_toolkit.lexers import SimpleLexer
 
-from .common import default_style
+from .common import default_style, setup_validator
 
 
 # use std prompt-toolkit control
@@ -130,25 +128,23 @@ def edit(text=None, editor=None, env=None, require_save=True,
         return editor.edit(text)
     editor.edit_file(filename)
 
+class EditorSession(PromptSession):
+    """PromptSession which starts with the given text."""
+
+    def __init__(self, default_text='', **kwargs):
+        self.default_text = default_text
+        super().__init__(**kwargs)
+
+    def prompt(self, *args, **kwargs):
+        kwargs.setdefault('default', self.default_text)
+        return super().prompt(*args, **kwargs)
+
+
 def question(message, **kwargs):
-    default = kwargs.pop('default', '')
+    default = kwargs.pop('default', None)
+    default = '' if default is None else str(default)
     eargs = kwargs.pop('eargs', {})
-    validate_prompt = kwargs.pop('validate', None)
-    if validate_prompt:
-        if inspect.isclass(validate_prompt) and issubclass(validate_prompt, Validator):
-            kwargs['validator'] = validate_prompt()
-        elif callable(validate_prompt):
-            class _InputValidator(Validator):
-                def validate(self, document):
-                    # print(document)
-                    verdict = validate_prompt(document.text)
-                    if not verdict == True:
-                        if verdict == False:
-                            verdict = 'invalid input'
-                        raise ValidationError(
-                            message=verdict,
-                            cursor_position=len(document.text))
-            kwargs['validator'] = _InputValidator()
+    setup_validator(kwargs)
 
     for k, v in eargs.items():
         if v == "" or v == " ":
@@ -176,7 +172,8 @@ def question(message, **kwargs):
         if filename:
             default = filename
         else:
-            default = _text
+            # None means that the editor has been closed without saving
+            default = default if _text is None else _text
 
     # TODO style defaults on detail level
     kwargs['style'] = kwargs.pop('style', default_style)
@@ -188,7 +185,8 @@ def question(message, **kwargs):
             ('class:question', ' %s  ' % message)
         ]
 
-    return PromptSession(
+    return EditorSession(
+        default_text=default,
         message=_get_prompt_tokens,
         lexer=SimpleLexer('class:answer'),
         multiline=multiline,

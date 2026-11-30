@@ -2,38 +2,22 @@
 """
 `input` type question
 """
-import inspect
 from prompt_toolkit.shortcuts import prompt
-from prompt_toolkit.validation import Validator, ValidationError
 from prompt_toolkit.lexers import SimpleLexer
 
-from .common import default_style
+from .common import default_style, setup_validator
 
 # use std prompt-toolkit control
 
 
 def question(message, **kwargs):
-    default = kwargs.pop('default', '')
-    validate_prompt = kwargs.pop('validate', None)
-    if validate_prompt:
-        if inspect.isclass(validate_prompt) and issubclass(validate_prompt, Validator):
-            kwargs['validator'] = validate_prompt()
-        elif callable(validate_prompt):
-            class _InputValidator(Validator):
-                def validate(self, document):
-                    verdict = validate_prompt(document.text)
-                    if not verdict == True:
-                        if verdict == False:
-                            verdict = 'invalid input'
-                        raise ValidationError(
-                            message=verdict,
-                            cursor_position=len(document.text))
-            kwargs['validator'] = _InputValidator()
+    default = kwargs.pop('default', None)
+    default = '' if default is None else str(default)
+    setup_validator(kwargs)
 
     # TODO style defaults on detail level
     kwargs['style'] = kwargs.pop('style', default_style)
     qmark = kwargs.pop('qmark', '?')
-
 
     def _get_prompt_tokens():
         return [

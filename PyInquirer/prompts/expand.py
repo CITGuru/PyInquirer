@@ -4,57 +4,44 @@
 """
 from prompt_toolkit.application import Application
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.layout.containers import Window
-from prompt_toolkit.filters import IsDone
-from prompt_toolkit.layout import Layout
 from prompt_toolkit.layout.controls import FormattedTextControl
-from prompt_toolkit.layout.containers import ConditionalContainer, HSplit
-from prompt_toolkit.layout.dimension import LayoutDimension as D
 
 from . import PromptParameterException
-from ..separator import Separator
-from .common import default_style
-from .common import if_mousedown
+from .common import (
+    Choice, add_abort_bindings, build_layout, default_style, if_mousedown)
+
+HELP = '__HELP__'
 
 
 # custom control based on FormattedTextControl
 
 class InquirerControl(FormattedTextControl):
     def __init__(self, choices, default=None, **kwargs):
-        self.pointer_index = 0
         self.answered = False
         self._init_choices(choices, default)
         self._help_active = False  # help is activated via 'h' key
         super().__init__(self._get_choice_tokens, **kwargs)
 
     def _init_choices(self, choices, default=None):
-        # helper to convert from question format to internal format
-
-        self.choices = []  # list (key, name, value)
-
-        for i, c in enumerate(choices):
-            if isinstance(c, Separator):
-                self.choices.append(c)
-            else:
-                if isinstance(c, str):
-                    self.choices.append((key, c, c))
-                else:
-                    key = c.get('key')
-                    name = c.get('name')
-                    value = c.get('value', name)
-                    self.choices.append([key, name, value])
+        self.choices = [Choice(c) for c in choices]
+        for choice in self.choices:
+            if not choice.separator and not choice.key:
+                raise PromptParameterException('key')
 
         # append the help choice
-        self.choices.append(['h', 'Help, list all options', '__HELP__'])
+        self.choices.append(Choice(
+            {'key': 'h', 'name': 'Help, list all options', 'value': HELP}))
 
-        # set the default
+        # set the default: the key or the index of a choice, otherwise help
+        self.pointer_index = len(self.choices) - 1
         for i, choice in enumerate(self.choices):
-            if isinstance(choice, list):
-                key = choice[0]
-                default = default or "h"
-                if default == key:
-                    self.pointer_index = i
-                    choice[0] = key.upper()  # default key is in uppercase
+            if not choice.separator and (
+                    choice.key == default or
+                    (i == default and not isinstance(default, bool))):
+                self.pointer_index = i
+        # default key is in uppercase
+        selected = self.get_selection()
+        selected.key = selected.key.upper()
 
     @property
     def choice_count(self):
@@ -63,12 +50,10 @@ class InquirerControl(FormattedTextControl):
     def _get_choice_tokens(self):
         tokens = []
 
-        def _append(index, line):
-            if isinstance(line, Separator):
-                tokens.append(('class:separator', '   %s\n' % line))
+        def _append(index, choice):
+            if choice.separator:
+                tokens.append(('class:separator', '   %s\n' % choice.separator))
             else:
-                key = line[0]
-                line = line[1]
                 pointed_at = (index == self.pointer_index)
 
                 @if_mousedown
@@ -76,32 +61,30 @@ class InquirerControl(FormattedTextControl):
                     # bind option with this index to mouse event
                     self.pointer_index = index
 
-                if pointed_at:
-                    tokens.append(('class:selected', '  %s) %s' % (key, line),
-                                   select_item))
-                else:
-                    tokens.append(('', '  %s) %s' % (key, line),
-                                   select_item))
+                tokens.append(('class:selected' if pointed_at else '',
+                               '  %s) %s' % (choice.key, choice.name),
+                               select_item))
                 tokens.append(('', '\n'))
 
         if self._help_active:
             # prepare the select choices
             for i, choice in enumerate(self.choices):
                 _append(i, choice)
-            tokens.append(('', '  Answer: %s' %
-                           self.choices[self.pointer_index][0]))
+            tokens.append(('', '  Answer: %s' % self.get_selection().key))
         else:
             tokens.append(('class:pointer', '>> '))
-            tokens.append(('', self.choices[self.pointer_index][1]))
+            tokens.append(('', str(self.get_selection().name)))
         return tokens
+
+    def get_selection(self):
+        return self.choices[self.pointer_index]
 
     def get_selected_value(self):
         # get value not label
-        return self.choices[self.pointer_index][2]
+        return self.get_selection().value
 
 
 def question(message, **kwargs):
-    # TODO extract common parts for list, checkbox, rawlist, expand
     # TODO up, down navigation
     if not 'choices' in kwargs:
         raise PromptParameterException('choices')
@@ -109,6 +92,7 @@ def question(message, **kwargs):
     choices = kwargs.pop('choices', None)
     default = kwargs.pop('default', None)
     qmark = kwargs.pop('qmark', '?')
+    mouse_support = kwargs.pop('mouse_support', True)
     # TODO style defaults on detail level
     style = kwargs.pop('style', default_style)
 
@@ -121,48 +105,28 @@ def question(message, **kwargs):
         tokens.append(('class:question', ' %s ' % message))
         if not ic.answered:
             tokens.append(('class:instruction', ' (%s)' % ''.join(
-                [k[0] for k in ic.choices if not isinstance(k, Separator)])))
+                [c.key for c in ic.choices if not c.separator])))
         else:
             tokens.append(('class:answer', ' %s' % ic.get_selected_value()))
         return tokens
 
-    #@Condition
-    #def is_help_active():
-    #    return ic._help_active
-
-    # assemble layout
-    layout = HSplit([
-        Window(height=D.exact(1),
-               content=FormattedTextControl(get_prompt_tokens)
-        ),
-        ConditionalContainer(
-            Window(ic),
-            #filter=is_help_active & ~IsDone()  # ~ bitwise inverse
-            filter=~IsDone()  # ~ bitwise inverse
-        )
-    ])
-
     # key bindings
     kb = KeyBindings()
-
-    @kb.add('c-q', eager=True)
-    @kb.add('c-c', eager=True)
-    def _(event):
-        raise KeyboardInterrupt()
+    add_abort_bindings(kb)
 
     # add key bindings for choices
     for i, c in enumerate(ic.choices):
-        if not isinstance(c, Separator):
+        if not c.separator:
             def _reg_binding(i, keys):
                 # trick out late evaluation with a "function factory":
                 # http://stackoverflow.com/questions/3431676/creating-functions-in-a-loop
                 @kb.add(keys, eager=True)
                 def select_choice(event):
                     ic.pointer_index = i
-            if c[0] not in ['h', 'H']:
-                _reg_binding(i, c[0])
-                if c[0].isupper():
-                    _reg_binding(i, c[0].lower())
+            if c.key not in ['h', 'H']:
+                _reg_binding(i, c.key)
+                if c.key.isupper():
+                    _reg_binding(i, c.key.lower())
 
     @kb.add('H', eager=True)
     @kb.add('h', eager=True)
@@ -172,15 +136,15 @@ def question(message, **kwargs):
     @kb.add('enter', eager=True)
     def set_answer(event):
         selected_value = ic.get_selected_value()
-        if selected_value == '__HELP__':
+        if selected_value == HELP:
             ic._help_active = True
         else:
             ic.answered = True
             event.app.exit(result=selected_value)
 
     return Application(
-        layout=Layout(layout),
+        layout=build_layout(get_prompt_tokens, ic),
         key_bindings=kb,
-        mouse_support=True,
+        mouse_support=mouse_support,
         style=style
     )

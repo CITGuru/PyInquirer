@@ -3,8 +3,11 @@
 confirm type question
 """
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.keys import Keys
 from prompt_toolkit.shortcuts import PromptSession
 from prompt_toolkit.styles import Style
+
+from .common import add_abort_bindings
 
 
 def question(message, **kwargs):
@@ -41,10 +44,11 @@ def question(message, **kwargs):
     # key bindings
     kb = KeyBindings()
 
-    @kb.add('c-q', eager=True)
-    @kb.add('c-c', eager=True)
-    def _(event):
-        raise KeyboardInterrupt()
+    add_abort_bindings(kb)
+
+    @kb.add(Keys.Any)
+    def ignore_other_keys(event):
+        pass
 
     @kb.add('n')
     @kb.add('N')

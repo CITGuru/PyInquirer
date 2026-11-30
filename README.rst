@@ -21,10 +21,10 @@ Your recommendations matter, so be sure to nominate `me and other contributors <
 PyInquirer is a collection of common interactive command line user interfaces. 
 
 
-PyInquirer 1.0.3 Bugfix Update
------------------
+Changes
+-------
 
-`PyInquirer 1.0.3 <https://github.com/CITGuru/PyInquirer/releases/tag/1.0.3>`
+See `CHANGELOG.rst <https://github.com/CITGuru/PyInquirer/blob/master/CHANGELOG.rst>`__.
 
 
 Table of Contents
@@ -58,7 +58,7 @@ to Python users.
 
 **PyInquirer** should ease the process of - providing *error
 feedback* - *asking questions* - *parsing* input - *validating* answers
-- managing *hierarchical prompts
+- managing *hierarchical prompts*
 
 **Note:** **PyInquirer** provides the user interface and the inquiry
 session flow. >
@@ -76,20 +76,7 @@ Simply use pip to install the PyInquirer package
 
     pip install PyInquirer
 
-In case you encounter any prompt\_toolkit error, that means you've the
-wrong prompt\_toolkit version.
-
-You can correct that by doing
-
-.. code:: shell
-
-    pip install prompt_toolkit==1.0.14
-
-or download the wheel file from here:
-
-.. code:: shell
-
-    https://pypi.org/project/prompt_toolkit/1.0.14/#files
+PyInquirer requires Python 3.8 or newer and prompt\_toolkit 3.
 
 Quickstart
 ~~~~~~~~~~
@@ -101,7 +88,6 @@ Like Inquirer.js, using inquirer is structured into two simple steps:
 
 .. code:: python
 
-    from __future__ import print_function, unicode_literals
     from PyInquirer import prompt, print_json
 
     questions = [
@@ -171,8 +157,8 @@ Expand - ``{type: 'expand'}``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Take ``type``, ``name``, ``message``, ``choices``\ [, ``default``]
-properties. (Note that default must be the choice ``index`` in the
-array. If ``default`` key not provided, then ``help`` will be used as
+properties. (Note that default must be the ``key`` or the ``index`` of a
+choice. If ``default`` key not provided, then ``help`` will be used as
 default choice)
 
 Note that the ``choices`` object will take an extra parameter called
@@ -199,6 +185,8 @@ Choices whose property ``disabled`` is truthy will be unselectable. If
 disabled choice, otherwise it'll default to ``"Disabled"``. The
 ``disabled`` property can also be a synchronous function receiving the
 current answers as argument and returning a boolean or a string.
+
+The ``validate`` function receives the list of the selected values.
 
 The ``pointer_index`` kwarg can be used to specify initial pointer position.
 
@@ -261,9 +249,9 @@ Opens an empty or edits the default text in the defined editor.  If an editor is
 (should be the full path to the executable but the regular operating
 system search path is used for finding the executable) it overrides
 the detected editor.  Optionally, some environment variables can be
-used.  If the editor is closed without changes, ``None`` is returned.  In
-case a file is edited directly the return value is always ``None`` and
-``save`` and ``ext`` are ignored.
+used.  The edited text has to be
+confirmed with enter afterwards.  With ``filename`` the file is edited directly, the
+answer is the ``filename`` and ``save`` and ``ext`` are ignored.
 
 Takes:
 
@@ -271,14 +259,14 @@ Takes:
    you can also provide the path to an editor e.g ``vi``.
 -  ext: the extension to tell the editor about. This defaults to `.txt`
    but changing this might change syntax highlighting e.g ".py"
--  save: accepts ``True`` or ``False`` to determine to save a file.
+-  save: with ``True`` the edited text is only used if it has been saved.
 -  filename: accepts the path of a file you'd like to edit.
 -  env: accepts any given environment variables to pass to the editor
 
 Launches an instance of the users preferred editor on a temporary file.
 Once the user exits their editor, the contents of the temporary file are
 read in as the result. The editor to use is determined by reading the
-:math:``VISUAL or ``\ EDITOR environment variables. If neither of those
+``VISUAL`` or ``EDITOR`` environment variables. If neither of those
 are present, notepad (on Windows) or vim (Linux or Mac) is used.
 
 Question Properties
@@ -286,11 +274,10 @@ Question Properties
 
 A question is a dictionary containing question related values:
 
--  ``type``: (String) Type of the prompt. Defaults: input - Possible values:
+-  ``type``: (String) Type of the prompt. Possible values:
    input, confirm, list, rawlist, expand, checkbox, password, editor
 -  ``name``: (String) The name to use when storing the answer in the answers
-   hash. If the name contains periods, it will define a path in the
-   answers hash.
+   hash.
 -  ``message``: (String\|Function) The question to print. If defined as a
    function, the first parameter will be the current inquirer session
    answers.
@@ -315,7 +302,9 @@ A question is a dictionary containing question related values:
    should return true or false depending on whether or not this question
    should be asked. The value can also be a simple boolean.
 -  ``pageSize``: (Number) Change the number of lines that will be rendered
-   when using list, rawList, expand or checkbox.
+   when using list or checkbox.
+-  ``mouse_support``: (Boolean) Set to ``False`` to ignore the mouse in list,
+   rawlist, expand and checkbox questions. Defaults to ``True``.
 
 User Interfaces and Styles
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -398,7 +387,6 @@ Sponsors
 Support us by becoming a sponsor. Your logo will show up here with a link to your website. `Become a sponsor`__.
 
 .. image:: https://opencollective.com/pyinquirer/sponsor/0/avatar.svg
-
     :target: https://opencollective.com/pyinquirer/sponsor/0/website
 
 __ Sponsor_

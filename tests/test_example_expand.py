@@ -19,7 +19,10 @@ def test_without_expand(example_app):
     example_app.write(keys.ENTER)
     example_app.expect(textwrap.dedent("""\
         ? Conflict on `file.js`:   abort
-        '{\\n    \\x1b[94m"overwrite"\\x1b[39;49;00m: \\x1b[33m"abort"\\x1b[39;49;00m\\n}\\n'
+        {
+            "overwrite": "abort"
+        }
+
         """))
 
 
@@ -31,7 +34,7 @@ def test_with_expand(example_app):
     example_app.write('h')
     example_app.expect(
         "\n" +
-        "  y) Ovewrite\n" +
+        "  y) Overwrite\n" +
         "  A) Overwrite this one and all next\n" +
         "  d) Show diff\n" +
         "   ---------------\n" +
@@ -41,5 +44,8 @@ def test_with_expand(example_app):
     example_app.write(keys.ENTER)
     example_app.expect(textwrap.dedent("""\
         ? Conflict on `file.js`:   diff
-        '{\\n    \\x1b[94m"overwrite"\\x1b[39;49;00m: \\x1b[33m"diff"\\x1b[39;49;00m\\n}\\n'
+        {
+            "overwrite": "diff"
+        }
+
         """))

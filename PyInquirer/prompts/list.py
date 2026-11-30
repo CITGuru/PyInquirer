@@ -4,16 +4,12 @@
 """
 from prompt_toolkit.application import Application, get_app
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.layout.containers import Window
-from prompt_toolkit.filters import IsDone
 from prompt_toolkit.layout.controls import FormattedTextControl
-from prompt_toolkit.layout.containers import ConditionalContainer, HSplit
-from prompt_toolkit.layout.dimension import LayoutDimension as D
-from prompt_toolkit.layout import Layout
 
 from . import PromptParameterException
-from ..separator import Separator
-from .common import if_mousedown, default_style
+from .common import (
+    add_abort_bindings, build_choices, build_layout, default_index,
+    default_style, if_mousedown, next_selectable)
 
 # custom control based on FormattedTextControl
 # docu here:
@@ -24,36 +20,10 @@ from .common import if_mousedown, default_style
 
 class InquirerControl(FormattedTextControl):
     def __init__(self, choices, default, **kwargs):
-        self.selected_option_index = 0
         self.answered = False
-        self.choices = choices
-        self._init_choices(choices, default)
+        self.choices = build_choices(choices)
+        self.selected_option_index = default_index(self.choices, default)
         super().__init__(self._get_choice_tokens, **kwargs)
-
-    def _init_choices(self, choices, default):
-        # helper to convert from question format to internal format
-        self.choices = []  # list (name, value, disabled)
-        searching_first_choice = True
-        for i, c in enumerate(choices):
-            if isinstance(c, Separator):
-                self.choices.append((c, None, None))
-            else:
-                if isinstance(c, str):
-                    self.choices.append((c, c, None))
-                else:
-                    name = c.get('name')
-                    value = c.get('value', name)
-                    disabled = c.get('disabled', None)
-                    self.choices.append((name, value, disabled))
-                    if value == default:
-                        self.selected_option_index = i
-                        searching_first_choice = False
-                if searching_first_choice:
-                    self.selected_option_index = i  # found the first choice
-                    searching_first_choice = False
-                if default and (default == i or default == c):
-                    self.selected_option_index = i  # default choice exists
-                    searching_first_choice = False
 
     @property
     def choice_count(self):
@@ -70,31 +40,27 @@ class InquirerControl(FormattedTextControl):
                 # bind option with this index to mouse event
                 self.selected_option_index = index
                 self.answered = True
-                get_app().exit(result=self.get_selection()[0])
+                get_app().exit(result=self.get_selection().value)
 
-            if isinstance(choice[0], Separator):
-                tokens.append(('class:separator', '  %s\n' % choice[0]))
+            if choice.separator:
+                tokens.append(('class:separator', '  %s\n' % choice.separator))
+                return
+            tokens.append(('class:pointer' if selected else '',
+                           ' \u276f ' if selected else '   '))
+            if selected:
+                tokens.append(('[SetCursorPosition]', ''))
+            if choice.disabled:
+                tokens.append(('', '- %s (%s)' % (choice.name, choice.disabled)))
             else:
-                tokens.append(('class:pointer' if selected else '', ' \u276f ' if selected
-                else '   '))
-                if selected:
-                    tokens.append(('[SetCursorPosition]', ''))
-                if choice[2]:  # disabled
-                    tokens.append(('class:Selected' if selected else '',
-                                   '- %s (%s)' % (choice[0], choice[2])))
-                else:
-                    try:
-                        tokens.append(('class:Selected' if selected else '', str(choice[0]),
-                                    select_item))
-                    except:
-                        tokens.append(('class:Selected' if selected else '', choice[0],
-                                    select_item))
-                tokens.append(('', '\n'))
+                tokens.append(('class:selected' if selected else '',
+                               str(choice.name), select_item))
+            tokens.append(('', '\n'))
 
         # prepare the select choices
         for i, choice in enumerate(self.choices):
             append(i, choice)
-        tokens.pop()  # Remove last newline.
+        if not self.choices[-1].separator:
+            tokens.pop()  # Remove last newline.
         return tokens
 
     def get_selection(self):
@@ -102,13 +68,14 @@ class InquirerControl(FormattedTextControl):
 
 
 def question(message, **kwargs):
-    # TODO disabled, dict choices
     if not 'choices' in kwargs:
         raise PromptParameterException('choices')
 
     choices = kwargs.pop('choices', None)
     default = kwargs.pop('default', None)
     qmark = kwargs.pop('qmark', '?')
+    page_size = kwargs.pop('pageSize', None)
+    mouse_support = kwargs.pop('mouse_support', True)
     # TODO style defaults on detail level
     style = kwargs.pop('style', default_style)
 
@@ -120,59 +87,33 @@ def question(message, **kwargs):
         tokens.append(('class:questionmark', qmark))
         tokens.append(('class:question', ' %s ' % message))
         if ic.answered:
-            tokens.append(('class:answer', ' ' + ic.get_selection()[0]))
+            tokens.append(('class:answer', ' %s' % ic.get_selection().short))
         else:
             tokens.append(('class:instruction', ' (Use arrow keys)'))
         return tokens
 
-    # assemble layout
-    layout = HSplit([
-        Window(height=D.exact(1),
-               content=FormattedTextControl(get_prompt_tokens)
-        ),
-        ConditionalContainer(
-            Window(ic),
-            filter=~IsDone()
-        )
-    ])
-
     # key bindings
     kb = KeyBindings()
-
-    @kb.add('c-q', eager=True)
-    @kb.add('c-c', eager=True)
-    def _(event):
-        raise KeyboardInterrupt()
-        # event.app.exit(result=None)
+    add_abort_bindings(kb)
 
     @kb.add('down', eager=True)
     def move_cursor_down(event):
-        def _next():
-            ic.selected_option_index = (
-                (ic.selected_option_index + 1) % ic.choice_count)
-        _next()
-        while isinstance(ic.choices[ic.selected_option_index][0], Separator) or\
-                ic.choices[ic.selected_option_index][2]:
-            _next()
+        ic.selected_option_index = next_selectable(
+            ic.choices, ic.selected_option_index, 1)
 
     @kb.add('up', eager=True)
     def move_cursor_up(event):
-        def _prev():
-            ic.selected_option_index = (
-                (ic.selected_option_index - 1) % ic.choice_count)
-        _prev()
-        while isinstance(ic.choices[ic.selected_option_index][0], Separator) or \
-                ic.choices[ic.selected_option_index][2]:
-            _prev()
+        ic.selected_option_index = next_selectable(
+            ic.choices, ic.selected_option_index, -1)
 
     @kb.add('enter', eager=True)
     def set_answer(event):
         ic.answered = True
-        event.app.exit(result=ic.get_selection()[1])
+        event.app.exit(result=ic.get_selection().value)
 
     return Application(
-        layout=Layout(layout),
+        layout=build_layout(get_prompt_tokens, ic, page_size),
         key_bindings=kb,
-        mouse_support=True,
+        mouse_support=mouse_support,
         style=style
     )
