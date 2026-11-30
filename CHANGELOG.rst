@@ -35,6 +35,8 @@ Fixes:
 * rawlist: choices can be dicts, ``default`` is supported. (#18)
 * input: ``default`` can be a number. (#155)
 * editor: function validators work and the edited text is used. (#70)
+* editor: the text isn't shown again and needs no confirmation after closing the
+  editor. If it is invalid, the editor can be opened again. (#35)
 * expand: ``default`` can be an index.
 * confirm: keys other than y, n and enter are ignored.
 * Long messages and choices are wrapped. (#166, #177, #186)

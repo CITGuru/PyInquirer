@@ -4,7 +4,10 @@
 """
 import os
 import sys
-from prompt_toolkit.shortcuts import PromptSession
+from prompt_toolkit.document import Document
+from prompt_toolkit.formatted_text import FormattedText
+from prompt_toolkit.shortcuts import PromptSession, print_formatted_text
+from prompt_toolkit.validation import ValidationError
 from prompt_toolkit.lexers import SimpleLexer
 
 from .common import default_style, setup_validator
@@ -140,6 +143,59 @@ class EditorSession(PromptSession):
         return super().prompt(*args, **kwargs)
 
 
+def _edit_text(text, **editor_args):
+    """Let the user edit `text`, return it unchanged if it wasn't saved."""
+    edited = edit(text=text, **editor_args)
+    if edited is None:
+        return text
+    # files end with a newline, which is only part of the answer if the text
+    # ended with a newline before
+    if edited.endswith('\n') and not text.endswith('\n'):
+        edited = edited[:-1]
+    return edited
+
+
+def _read_file(filename):
+    if not os.path.exists(filename):
+        return ''
+    with open(filename, encoding='utf-8-sig') as f:
+        return f.read()
+
+
+def _ask_in_editor(prompt_tokens, text, filename, validator, style,
+                   **editor_args):
+    """Open the editor until the text is valid, return the answer.
+
+    The answer is the text, or `filename` if that file is edited.
+    """
+    while True:
+        if filename:
+            edit(filename=filename, **editor_args)
+            text = _read_file(filename)
+        else:
+            text = _edit_text(text, **editor_args)
+
+        try:
+            if validator:
+                validator.validate(Document(text))
+        except ValidationError as e:
+            # the error stays visible until the editor is opened again
+            PromptSession(
+                message=[
+                    ('class:validation-toolbar', e.message),
+                    ('class:instruction', ' Press <enter> to edit again '),
+                ],
+                style=style,
+                erase_when_done=True,
+            ).prompt()
+            continue
+
+        print_formatted_text(
+            FormattedText(prompt_tokens + [('class:answer', 'Received')]),
+            style=style)
+        return filename or text
+
+
 def question(message, **kwargs):
     default = kwargs.pop('default', None)
     default = '' if default is None else str(default)
@@ -155,25 +211,8 @@ def question(message, **kwargs):
     editor = eargs.get("editor", None)
     ext = eargs.get("ext", ".txt")
     env = eargs.get("env", None)
-    text = default
     filename = eargs.get("filename", None)
-    multiline = True if not editor else False
     save = eargs.get("save", None)
-
-    if editor:
-        _text = edit(
-            editor=editor, 
-            extension=ext,
-            text=text,
-            env=env,
-            filename=filename,
-            require_save=save
-        )
-        if filename:
-            default = filename
-        else:
-            # None means that the editor has been closed without saving
-            default = default if _text is None else _text
 
     # TODO style defaults on detail level
     kwargs['style'] = kwargs.pop('style', default_style)
@@ -185,11 +224,17 @@ def question(message, **kwargs):
             ('class:question', ' %s  ' % message)
         ]
 
+    if editor:
+        return _ask_in_editor(
+            _get_prompt_tokens(), default, filename, kwargs.get('validator'),
+            kwargs['style'], editor=editor, extension=ext, env=env,
+            require_save=save)
+
     return EditorSession(
         default_text=default,
         message=_get_prompt_tokens,
         lexer=SimpleLexer('class:answer'),
-        multiline=multiline,
+        multiline=True,
         enable_open_in_editor=True,
         vi_mode=True,
         **kwargs

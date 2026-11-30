@@ -177,12 +177,64 @@ def test_input_number_default():
     assert ask(q('input', default=12), '3' + keys.ENTER) == {'x': '123'}
 
 
-def test_editor(tmp_path):
+def editor_script(tmp_path, text='edited\\n'):
     script = tmp_path / 'editor.sh'
-    script.write_text('#!/bin/sh\nprintf "edited" >> "$1"\n')
+    script.write_text('#!/bin/sh\nprintf "%s" >> "$1"\n' % text)
     script.chmod(0o755)
-    question = q('editor', default='foo', eargs={'editor': str(script)},
+    return str(script)
+
+
+def test_editor(tmp_path):
+    question = q('editor', default='foo',
+                 eargs={'editor': editor_script(tmp_path)},
                  validate=lambda text: text == 'foo\nedited')
-    assert ask(question, keys.ENTER) == {'x': 'foo\nedited'}
-    question = q('editor', default='foo', eargs={'editor': 'true', 'save': True})
-    assert ask(question, keys.ENTER) == {'x': 'foo'}
+    # no confirmation needed
+    assert ask(question, '') == {'x': 'foo\nedited'}
+
+
+@pytest.mark.parametrize('save', [True, False])
+@pytest.mark.parametrize('default', ['foo', '', 'foo\n', 'foo\n\n', '\n'])
+def test_editor_unchanged(default, save):
+    question = q('editor', default=default,
+                 eargs={'editor': 'true', 'save': save})
+    assert ask(question, '') == {'x': default}
+
+
+def test_editor_final_newline(tmp_path):
+    script = editor_script(tmp_path)
+    for default, expected in [('', 'edited'), ('foo', 'foo\nedited'),
+                              ('foo\n', 'foo\nedited\n')]:
+        question = q('editor', default=default, eargs={'editor': script})
+        assert ask(question, '') == {'x': expected}
+
+
+def test_editor_final_newline_after_editing_again(tmp_path):
+    question = q('editor', default='foo\n',
+                 eargs={'editor': editor_script(tmp_path)},
+                 validate=lambda text: text.count('edited') >= 2)
+    assert ask(question, keys.ENTER) == {'x': 'foo\nedited\nedited\n'}
+
+
+def test_editor_invalid_edits_again(tmp_path):
+    question = q('editor', eargs={'editor': editor_script(tmp_path)},
+                 validate=lambda text: text.count('edited') >= 2 or 'More!')
+    assert ask(question, keys.ENTER) == {'x': 'edited\nedited'}
+
+
+def test_editor_invalid_cancelled():
+    question = q('editor', eargs={'editor': 'true'}, validate=lambda text: False)
+    assert ask(question, keys.CONTROLC) == {}
+
+
+def test_editor_filename(tmp_path):
+    path = tmp_path / 'file.txt'
+    seen = []
+    question = q('editor', eargs={'editor': editor_script(tmp_path),
+                                  'filename': str(path)},
+                 validate=lambda text: seen.append(text) or True)
+    assert ask(question, '') == {'x': str(path)}
+    assert seen == ['edited\n'] and path.read_text() == 'edited\n'
+
+
+def test_editor_multiline_prompt():
+    assert ask(q('editor', default='a'), 'b\x1b\r') == {'x': 'ab'}

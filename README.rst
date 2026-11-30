@@ -249,9 +249,12 @@ Opens an empty or edits the default text in the defined editor.  If an editor is
 (should be the full path to the executable but the regular operating
 system search path is used for finding the executable) it overrides
 the detected editor.  Optionally, some environment variables can be
-used.  The edited text has to be
-confirmed with enter afterwards.  With ``filename`` the file is edited directly, the
-answer is the ``filename`` and ``save`` and ``ext`` are ignored.
+used.  The answer is the text as of closing the editor, without the final
+newline unless ``default`` ends with one.
+If ``validate`` rejects it, the error is shown and the editor can be opened again.
+With ``filename`` the file is edited directly and its content is validated, the
+answer is the ``filename`` and ``save`` and ``ext`` are ignored.  Without ``editor``
+the text is entered in a multiline prompt, finish with escape and enter.
 
 Takes:
 
